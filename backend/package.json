@@ -1,13 +1,25 @@
-﻿{
+{
   "name": "techverse-evaluation-portal-backend",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node --watch src/server.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "setup:event": "node scripts/setup-event.js",
+    "test": "node --test"
   },
   "dependencies": {
-    "express": "^5.1.0"
+    "argon2": "^0.45.2",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "pg": "^8.23.1"
+  },
+  "allowScripts": {
+    "argon2@0.45.2": true
   }
 }
