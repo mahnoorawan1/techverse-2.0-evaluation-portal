@@ -10,8 +10,9 @@ export const api = axios.create({
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    const isLogin = error.config?.url?.endsWith('/auth/login');
-    if (error.response?.status === 401 && !isLogin) {
+    const url = error.config?.url || '';
+    const isAuthCheck = url.endsWith('/auth/login') || url.endsWith('/auth/me');
+    if (error.response?.status === 401 && !isAuthCheck) {
       window.dispatchEvent(new Event('techverse:session-expired'));
     }
     return Promise.reject(error);
