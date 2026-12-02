@@ -5,6 +5,7 @@ import { config, sessionCookieOptions } from '../config.js';
 import { pool } from '../db/pool.js';
 import { verifyPassword } from '../auth/passwords.js';
 import { createSessionForCredential, hashSessionToken } from '../auth/session.js';
+import { logAuthFailure } from '../auth/safe-diagnostics.js';
 import { authenticate, runWithAuthenticatedDatabase } from '../middleware/authenticate.js';
 import { requireTrustedOrigin } from '../middleware/origin.js';
 
@@ -46,17 +47,26 @@ router.post('/login', requireTrustedOrigin, loginLimiter, async (request, respon
       [loginId.trim()],
     );
     credential = result.rows.length === 1 ? result.rows[0] : null;
-  } catch {
+  } catch (error) {
+    logAuthFailure('credential_lookup_failed', error);
     return response.status(503).json({ error: 'Authentication service unavailable.' });
   }
 
   const passwordMatches = await verifyPassword(credential?.password_hash, password);
   if (!credential || !passwordMatches) {
+    logAuthFailure('password_verification_failed', undefined, 'warn');
     return response.status(401).json(invalidCredentials);
   }
 
+  let session;
   try {
-    const session = await createSessionForCredential(credential);
+    session = await createSessionForCredential(credential);
+  } catch (error) {
+    logAuthFailure('session_creation_failed', error);
+    return response.status(503).json({ error: 'Authentication service unavailable.' });
+  }
+
+  try {
     response.cookie(config.cookieName, session.token, {
       ...sessionCookieOptions,
       expires: session.expiresAt,

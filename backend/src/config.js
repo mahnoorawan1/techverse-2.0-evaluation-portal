@@ -64,6 +64,20 @@ const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173')
 if (corsOrigins.includes('*')) {
   throw new Error('CORS_ORIGINS cannot contain a wildcard when credentials are enabled');
 }
+for (const origin of corsOrigins) {
+  let normalized;
+  try { normalized = new URL(origin).origin; } catch { normalized = null; }
+  if (normalized !== origin) {
+    throw new Error(`CORS_ORIGINS entry "${origin}" must be an exact origin such as https://portal.example.edu (scheme + host, no path or trailing slash)`);
+  }
+}
+
+// A bad cookie domain makes every authenticated request fail with "option domain is invalid".
+// Leave it empty for a host-only cookie (recommended); otherwise use a bare host name.
+const cookieDomain = (process.env.COOKIE_DOMAIN || '').trim() || undefined;
+if (cookieDomain && !/^\.?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i.test(cookieDomain)) {
+  throw new Error(`COOKIE_DOMAIN "${cookieDomain}" is invalid: leave it empty, or use a bare host name without https:// or a path`);
+}
 
 const portalEventMode = (process.env.PORTAL_EVENT_MODE || (nodeEnv === 'production' ? 'live_event' : 'testing')).toLowerCase();
 if (!['testing', 'live_event'].includes(portalEventMode)) {
@@ -82,7 +96,7 @@ export const config = Object.freeze({
   cookieName: process.env.COOKIE_NAME || 'techverse_session',
   cookieSameSite,
   cookieSecure,
-  cookieDomain: process.env.COOKIE_DOMAIN || undefined,
+  cookieDomain,
   corsOrigins,
   trustProxyHops: parseInteger('TRUST_PROXY_HOPS', process.env.TRUST_PROXY_HOPS, 0, 0, 5),
   portalEventMode,

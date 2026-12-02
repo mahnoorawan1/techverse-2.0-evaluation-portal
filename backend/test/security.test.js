@@ -8,6 +8,7 @@ process.env.DATABASE_SSL = 'false';
 
 const { verifyPassword } = await import('../src/auth/passwords.js');
 const { createSessionToken, hashSessionToken } = await import('../src/auth/session.js');
+const { buildAuthDiagnostic } = await import('../src/auth/safe-diagnostics.js');
 const { requireRole, requirePasswordChanged } = await import('../src/middleware/authenticate.js');
 const { requireTrustedOriginForMutation } = await import('../src/middleware/origin.js');
 const { config } = await import('../src/config.js');
@@ -41,6 +42,28 @@ test('session tokens are random opaque values and only their 32-byte digests are
   assert.notEqual(firstToken, secondToken);
   assert.equal(hashSessionToken(firstToken).length, 32);
   assert.notDeepEqual(hashSessionToken(firstToken), hashSessionToken(secondToken));
+});
+
+test('authentication diagnostics identify failure stage and redact credential material', () => {
+  const sessionToken = 'A'.repeat(43);
+  const passwordHash = '$argon2id$v=19$m=65536,t=3,p=4$testsalt$testhash';
+  const error = {
+    code: '42501',
+    message: `password=plaintext token=${sessionToken} hash=${passwordHash} db=postgresql://user:secret@db.example/app`,
+  };
+  const diagnostic = buildAuthDiagnostic('credential_lookup_failed', error);
+  const serialized = JSON.stringify(diagnostic);
+
+  assert.equal(diagnostic.stage, 'credential_lookup_failed');
+  assert.equal(diagnostic.databaseErrorCode, '42501');
+  assert.match(diagnostic.databaseErrorMessage, /token=\[redacted\]/);
+  assert.doesNotMatch(serialized, /plaintext|A{43}|\$argon2id\$|user:secret@db\.example/);
+  assert.equal(Object.hasOwn(diagnostic, 'loginId'), false);
+
+  assert.deepEqual(buildAuthDiagnostic('password_verification_failed'), {
+    event: 'authentication_failure',
+    stage: 'password_verification_failed',
+  });
 });
 
 const criterionIds = [
