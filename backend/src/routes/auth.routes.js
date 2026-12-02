@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import argon2 from 'argon2';
-import { rateLimit } from 'express-rate-limit';
+import { createLoginLimiters, createPasswordChangeLimiter } from '../auth/login-rate-limit.js';
 import { config, sessionCookieOptions } from '../config.js';
 import { pool } from '../db/pool.js';
 import { verifyPassword } from '../auth/passwords.js';
@@ -12,23 +12,11 @@ import { requireTrustedOrigin } from '../middleware/origin.js';
 const router = Router();
 const invalidCredentials = { error: 'Invalid username or password.' };
 
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 10,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  message: invalidCredentials,
-});
+// Counted per login ID (plus a high per-network cap) so judges sharing venue Wi-Fi don't block each other.
+const loginLimiters = createLoginLimiters(invalidCredentials);
+const passwordChangeLimiter = createPasswordChangeLimiter({ error: 'Password service temporarily unavailable.' });
 
-const passwordChangeLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 5,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  message: { error: 'Password service temporarily unavailable.' },
-});
-
-router.post('/login', requireTrustedOrigin, loginLimiter, async (request, response) => {
+router.post('/login', requireTrustedOrigin, ...loginLimiters, async (request, response) => {
   const { login_id: loginId, password } = request.body ?? {};
   if (typeof loginId !== 'string'
       || loginId.trim().length < 1
