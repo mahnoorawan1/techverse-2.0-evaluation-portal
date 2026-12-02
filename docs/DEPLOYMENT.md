@@ -30,32 +30,19 @@ The API health check reports only service/database availability. It does not con
 
 ## Existing database release steps
 
-Do not rerun applied migrations 001–005 or the role scripts. Read-only inspection found the `bootstrap_first_super_admin` function absent, so migration 006 is still pending. Migration 007 is new and pending; it supplies public catalogue and admin read models used by the current UI. Before a release:
+Current handoff (2026-12-02): the owner reports Neon production has migrations 001–009 and the event catalogue/accounts/rubrics loaded. Migration 010 was applied only to the isolated `verify-neon-workflows` branch, where the reported integration and security tests passed. This local workspace cannot independently verify Neon production because Neon API requests are blocked in this environment.
 
-1. Take and verify a database backup. Confirm the target database is `techverse_evaluation` and inspect the migration account before executing any SQL.
-2. Apply `database/migrations/006_first_super_admin_bootstrap.sql` using the trusted setup/migration login permitted to `SET ROLE techverse_owner`.
-3. Apply `database/migrations/007_portal_read_models.sql` using the controlled migration login permitted to `SET ROLE techverse_owner`.
-4. Apply `database/migrations/008_fix_judge_set_submission.sql` as a trusted operator after 007. This replaces the judge-set submission function to fix an ambiguous SQL reference.
-5. Apply `database/migrations/009_super_admin_reset_controls.sql` after 008. It adds super-admin-only reset preview and execution routines; it does not execute a reset.
-6. Review `backend/scripts/setup-event.js`, then run the official event setup only if the target database does not already contain the event setup. It provisions the President and judges, assignments, rubrics and scoring levels in one transaction. It does not use the runtime `DATABASE_URL`.
-7. Sign in as the President, change the temporary password, and create the three teacher supervisors as `admin` accounts in the super-admin **Accounts** screen only if they do not already exist. Enter an audit reason for each account and deliver each one-time temporary credential privately; each teacher must change it at first sign-in.
-8. Perform the admin-only count checks (12 judges, 4 published rubrics, 20 criteria, 80 scoring levels, 44 projects and 132 judge/project pairs before status exclusions). Do not infer these from an anonymous health endpoint.
-9. Set the backend runtime `DATABASE_URL` to the restricted runtime login, then run API and browser checks with separate judge and admin accounts.
+Before releasing migration 010 or deploying:
 
-Example PowerShell commands after the variables are set and the backup is verified:
+1. Use the Neon Console or a private, approved connection source to verify the project (`tiny-frog-15233243`), production branch, database (`techverse_evaluation`), and migration status. Never paste connection strings into chat or save them in tracked files.
+2. Take a production backup using a trusted database-owner/backup role. Verify the dump can be listed/restored into a separate recovery database before migration. Store it outside this repository.
+3. Compare the production 001–009 schema with the tested isolated branch. Apply only `database/migrations/010_fix_invoker_users_permissions.sql` using a migration login allowed to `SET ROLE techverse_owner`; never use `techverse_runtime` for migration execution.
+4. Verify the functions, `competitive_project_results` view, grants, RLS/runtime role checks, category/project counts, and health/catalog endpoints against production. Keep `verify-neon-workflows` until these checks and backup verification are complete.
+5. Deploy `backend/` as a Render Web Service (`npm ci`, `npm start`, health check `/api/health`) and `frontend/` as a Render Static Site (`npm ci && npm run build`, publish `dist`, rewrite unknown paths to `/index.html`). Configure frontend `VITE_API_BASE_URL` and backend secrets only in Render's private environment settings.
+6. Set backend production variables from `backend/production.env.example`, using only the restricted Neon runtime login in `DATABASE_URL`. Set the exact frontend HTTPS origin in `CORS_ORIGINS`, `NODE_ENV=production`, `DATABASE_SSL=true`, secure cookies, `PORTAL_EVENT_MODE=live_event`, and both reset flags to `false`.
+7. Verify live URLs and smoke-test role access. Do not submit test scores, run reset operations, rerun setup scripts, or rerun migrations 001–009 on production.
 
-```powershell
-$env:MIGRATION_DATABASE_URL = "<trusted migration URL>"
-psql -X -v ON_ERROR_STOP=1 "$env:MIGRATION_DATABASE_URL" -f database/migrations/006_first_super_admin_bootstrap.sql
-psql -X -v ON_ERROR_STOP=1 "$env:MIGRATION_DATABASE_URL" -f database/migrations/007_portal_read_models.sql
-psql -X -v ON_ERROR_STOP=1 "$env:MIGRATION_DATABASE_URL" -f database/migrations/008_fix_judge_set_submission.sql
-psql -X -v ON_ERROR_STOP=1 "$env:MIGRATION_DATABASE_URL" -f database/migrations/009_super_admin_reset_controls.sql
-```
-
-Do not paste actual connection URLs into shell history, documentation, tickets or chat. Use your approved secret manager or a temporary PowerShell session; clear temporary variables when finished. No SQL is executed by the app's start command.
-
-For private credentials generated by the event setup script, set `EVENT_SETUP_CREDENTIALS_DIR` to a new absolute folder outside the repository (for example, a restricted folder under the current Windows user's local application data). The script rejects repository paths and does not print credentials. Restrict access to that directory and deliver credentials privately, then delete the file securely according to the university's credential-handling policy. Do not use the President UI to recreate the initial President account.
-
+The migration must not be applied until the verified backup and production target are confirmed. Never use local development environment files as the Neon production connection.
 ## Backup and restore
 
 Use PostgreSQL client tools matching the hosted PostgreSQL major version. Keep backup files outside the repository and protect them as sensitive event data.
